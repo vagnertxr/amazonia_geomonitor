@@ -31,9 +31,11 @@ library(httr)
 #'        "gid,view_date,mun_geocod" na Amazonia e "gid,view_date,municipality"
 #'        no Cerrado, que nao tem mun_geocod. No PRODES é "fid"; em TI/UC é "id".
 #' @param page_size Tamanho de cada página. O teto do servidor é 50.000.
+#' @param max_tentativas Tentativas por pagina antes de desistir (espera 30, 60, 120 s...).
 #' @return Objeto sf com os dados solicitados
 download_terrabrasilis_wfs <- function(layer_name, cql_filter = NULL, max_features = NULL,
-                                       sort_key, page_size = 50000) {
+                                       sort_key, page_size = 50000,
+                                       max_tentativas = 5) {
 
   base_url <- "https://terrabrasilis.dpi.inpe.br/geoserver/ows"
 
@@ -71,11 +73,26 @@ download_terrabrasilis_wfs <- function(layer_name, cql_filter = NULL, max_featur
 
     # Baixar usando st_read, que le o GeoJSON nativamente e o converte em um dataframe espacial (sf)
     # Usa quiet = TRUE para nao sujar o console com logs do GDAL
-    pagina <- tryCatch({
-      st_read(req, quiet = TRUE)
-    }, error = function(e) {
-      stop("Erro ao baixar dados do WFS. Verifique o filtro ou tente reduzir o escopo da pesquisa.\n", e)
-    })
+    # O GeoServer do INPE devolve 502/503 de vez em quando. Uma falha isolada
+    # numa pagina nao pode derrubar a rotina mensal inteira (foi o que aconteceu
+    # em 2026-11-01), entao cada pagina tem tentativas com espera crescente.
+    pagina <- NULL
+    for (tentativa in seq_len(max_tentativas)) {
+      pagina <- tryCatch(st_read(req, quiet = TRUE), error = function(e) {
+        cat(sprintf("   Falha na pagina (tentativa %d/%d): %s\n",
+                    tentativa, max_tentativas, conditionMessage(e)))
+        NULL
+      })
+      if (!is.null(pagina)) break
+      if (tentativa < max_tentativas) {
+        espera <- 30 * 2^(tentativa - 1)
+        cat(sprintf("   Aguardando %d s antes de tentar de novo...\n", espera))
+        Sys.sleep(espera)
+      }
+    }
+    if (is.null(pagina)) {
+      stop("Erro ao baixar dados do WFS apos ", max_tentativas, " tentativas: ", req)
+    }
 
     # Guarda a primeira pagina mesmo vazia, para devolver um sf com as colunas
     # certas em vez de NULL quando o filtro nao casa com nada.

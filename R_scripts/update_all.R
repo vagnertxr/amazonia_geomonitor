@@ -24,7 +24,17 @@ sf::sf_use_s2(FALSE)
 DATA_INICIO <- "2020-01-01"
 CRS_UTM     <- 31981  # SIRGAS 2000 / UTM zone 21S
 
-carregar_municipios_com_retry <- function(max_tentativas = 3, pausa_segundos = 20) {
+# Os limites de 2020 nao mudam, mas o servidor de metadados do geobr cai com
+# frequencia (derrubou a rotina de 2026-10-01). Depois do primeiro download bem
+# sucedido guardamos uma copia local e so voltamos a rede se ela sumir.
+CACHE_MUNICIPIOS <- "R_scripts/cache/municipios_2020.rds"
+
+carregar_municipios_com_retry <- function(max_tentativas = 3, pausa_segundos = 60) {
+  if (file.exists(CACHE_MUNICIPIOS)) {
+    cat("   Usando cache local:", CACHE_MUNICIPIOS, "\n")
+    return(readRDS(CACHE_MUNICIPIOS))
+  }
+
   for (tentativa in seq_len(max_tentativas)) {
     cat(sprintf("   Tentativa %d/%d para carregar municípios...\n", tentativa, max_tentativas))
 
@@ -37,6 +47,8 @@ carregar_municipios_com_retry <- function(max_tentativas = 3, pausa_segundos = 2
     })
 
     if (!is.null(resultado) && nrow(resultado) > 0) {
+      dir.create(dirname(CACHE_MUNICIPIOS), showWarnings = FALSE, recursive = TRUE)
+      saveRDS(resultado, CACHE_MUNICIPIOS)
       return(resultado)
     }
 

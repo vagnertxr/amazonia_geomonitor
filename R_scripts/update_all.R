@@ -80,10 +80,42 @@ anos_download <- seq(
   as.numeric(format(Sys.Date(), "%Y"))
 )
 
+# Anos fechados ficam em cache. Entre 2026-09-02 e 2026-12-02 as contagens de
+# 2020 a 2024 nao mudaram um registro sequer, mas 2025 perdeu 14 alertas por
+# reauditoria: o ano anterior ainda mexe (alertas atrasados entram, auditados
+# saem). Por isso so vai para o cache o que tem pelo menos dois anos, e o cache
+# vence em IDADE_MAX_DETER_FECHADO dias para pegar reauditorias antigas.
+# GEOMONITOR_SEM_CACHE=1 forca baixar tudo de novo.
+DIR_CACHE_DETER         <- "R_scripts/cache"
+IDADE_MAX_DETER_FECHADO <- 365
+ultimo_ano_fechado <- max(anos_download) - 2
+ignorar_cache_deter <- identical(Sys.getenv("GEOMONITOR_SEM_CACHE"), "1")
+
+ler_cache_deter <- function(ano) {
+  cache <- file.path(DIR_CACHE_DETER, sprintf("deter_%d.rds", ano))
+  if (ignorar_cache_deter || ano > ultimo_ano_fechado || !file.exists(cache)) return(NULL)
+  idade <- as.numeric(difftime(Sys.time(), file.mtime(cache), units = "days"))
+  if (idade > IDADE_MAX_DETER_FECHADO) {
+    cat(sprintf("cache de %.0f dias vencido; ", idade))
+    return(NULL)
+  }
+  x <- tryCatch(readRDS(cache), error = function(e) NULL)
+  if (is.null(x) || nrow(x) == 0) return(NULL)
+  cat(sprintf("cache local (%.0f dias), ", idade))
+  x
+}
+
 alertas_lista <- list()
 
 for (ano_dl in anos_download) {
   cat(sprintf("   Baixando %d... ", ano_dl))
+
+  em_cache <- ler_cache_deter(ano_dl)
+  if (!is.null(em_cache)) {
+    alertas_lista[[as.character(ano_dl)]] <- em_cache
+    cat(sprintf("%d registros\n", nrow(em_cache)))
+    next
+  }
 
   filtro_ano <- sprintf(
     "view_date >= '%d-01-01' AND view_date <= '%d-12-31'",
@@ -109,6 +141,11 @@ for (ano_dl in anos_download) {
   # um ano ja fechado voltar vazio significa que a fonte mudou.
   if (nrow(resultado) == 0 && ano_dl < max(anos_download)) {
     stop(sprintf("O ano de %d voltou sem nenhum alerta. A camada do INPE mudou?", ano_dl))
+  }
+
+  if (ano_dl <= ultimo_ano_fechado) {
+    dir.create(DIR_CACHE_DETER, showWarnings = FALSE, recursive = TRUE)
+    saveRDS(resultado, file.path(DIR_CACHE_DETER, sprintf("deter_%d.rds", ano_dl)))
   }
 
   alertas_lista[[as.character(ano_dl)]] <- resultado

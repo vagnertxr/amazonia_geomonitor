@@ -217,31 +217,109 @@ LAT0_KDE <- -18.0
 NX_KDE   <- 200
 NY_KDE   <- 155
 
-# As camadas vêm do TerraBrasilis, não do geobr: são a mesma fonte dos alertas,
-# já vêm recortadas para a Amazônia Legal, e o servidor de dados do geobr
-# (ipea.gov.br) responde 404 para o endpoint que a versão instalada usa.
+# As camadas vêm do TerraBrasilis: são a mesma fonte dos alertas e já vêm
+# recortadas para a Amazônia Legal.
 # TI e UC sao as duas obrigatorias: perder uma delas nao zera o indicador, apenas
 # o subestima, e um numero plausivel porem errado e pior do que rotina nenhuma.
 # Foi assim que um 400 do servidor publicou "pct_area_protegida: null" em
 # 01/09/2026 sem nada no caminho barrar o commit.
-carregar_protegidas <- function() {
-  baixar <- function(camada, tipo, col_nome) {
-    # Estas camadas identificam as feicoes por "id" (o DETER usa "gid" e o
-    # PRODES anual usa "fid"); a chave errada faz o servidor responder 400.
-    x <- download_terrabrasilis_wfs(camada, sort_key = "id")
+#
+# Quando o INPE falha (um 500 nesta camada derrubou a rotina de 2026-12-01 com o
+# DETER respondendo normalmente), cada camada cai em cascata:
+#
+#   1. TerraBrasilis/INPE. Cada download bem sucedido renova o cache local.
+#   2. Cache local, se tiver menos de IDADE_MAX_PROTEGIDAS dias. E a mesma base,
+#      entao o indicador nao muda de patamar.
+#   3. geobr (FUNAI para TI, CNUC/MMA para UC). NAO e a mesma base: em
+#      2026-12-02, com os alertas da epoca, as TI deram 18,58% vs 18,75% da area
+#      desmatada (praticamente iguais), mas as UC deram 9,95% vs 10,80% mesmo
+#      sem municipais e RPPN, e o indicador subiu de 28,19% para 29,20%. Por isso
+#      ele so entra por ultimo, e a fonte usada vai para meta.json
+#      (fonte_protegidas) para que um salto de ~1 ponto nao seja lido como
+#      mudanca no desmatamento.
+#
+# TI e UC mudam pouco, mas mudam (homologacoes, novas UCs): por isso o cache tem
+# idade maxima, e o geobr fica preso a versoes conhecidas em vez de "a mais
+# recente" (uma versao nova muda o numero sem aviso).
+DIR_CACHE_PROTEGIDAS <- "R_scripts/cache"
+IDADE_MAX_PROTEGIDAS <- 365
+GEOBR_TI_ANO         <- 2025     # read_indigenous_land(): FUNAI
+GEOBR_UC_DATA        <- 202503   # read_conservation_units(): CNUC/MMA, AAAAMM
 
-    if (nrow(x) == 0) {
-      stop(sprintf("A camada de %s voltou vazia; sem ela o indicador sai errado.", tipo))
+# O INPE entrega as camadas ja recortadas; o geobr e nacional.
+recortar_amazonia_legal <- function(x) {
+  al <- st_read("data/amazonia_legal.geojson", quiet = TRUE) %>%
+    st_transform(4326) %>% st_union() %>% st_make_valid()
+  x[lengths(st_intersects(x, al)) > 0, ]
+}
+
+carregar_protegidas <- function() {
+  baixar <- function(camada, tipo, col_nome, geobr) {
+    cache <- file.path(DIR_CACHE_PROTEGIDAS, sprintf("protegidas_%s.rds", tolower(tipo)))
+    padronizar <- function(x, col) {
+      x %>% st_transform(4326) %>%
+        transmute(tipo = tipo, nome = as.character(.data[[col]]))
     }
 
-    x %>% st_transform(4326) %>%
-      transmute(tipo = tipo, nome = as.character(.data[[col_nome]]))
+    # 1. INPE. Estas camadas identificam as feicoes por "id" (o DETER usa "gid"
+    # e o PRODES anual usa "fid"); a chave errada faz o servidor responder 400.
+    x <- tryCatch(download_terrabrasilis_wfs(camada, sort_key = "id"),
+                  error = function(e) {
+                    cat(sprintf("   Download da camada de %s falhou: %s\n", tipo, conditionMessage(e)))
+                    NULL
+                  })
+    if (!is.null(x) && nrow(x) > 0) {
+      x <- padronizar(x, col_nome)
+      dir.create(DIR_CACHE_PROTEGIDAS, showWarnings = FALSE, recursive = TRUE)
+      saveRDS(x, cache)
+      return(list(dados = x, fonte = "TerraBrasilis/INPE"))
+    }
+    if (!is.null(x)) cat(sprintf("   A camada de %s voltou vazia.\n", tipo))
+
+    # 2. Cache local da mesma base.
+    if (file.exists(cache)) {
+      idade <- as.numeric(difftime(Sys.time(), file.mtime(cache), units = "days"))
+      if (idade <= IDADE_MAX_PROTEGIDAS) {
+        cat(sprintf("   Usando cache local de %s (%.0f dias): %s\n", tipo, idade, cache))
+        return(list(dados = readRDS(cache),
+                    fonte = sprintf("TerraBrasilis/INPE (cache de %s)",
+                                    format(file.mtime(cache), "%Y-%m-%d"))))
+      }
+      cat(sprintf("   Cache de %s tem %.0f dias (limite %d); descartado.\n",
+                  tipo, idade, IDADE_MAX_PROTEGIDAS))
+    }
+
+    # 3. geobr, outra base.
+    cat(sprintf("   Recorrendo ao geobr para %s (%s)...\n", tipo, geobr$fonte))
+    x <- tryCatch(geobr$ler(), error = function(e) {
+      cat(sprintf("   geobr falhou para %s: %s\n", tipo, conditionMessage(e)))
+      NULL
+    })
+    if (is.null(x) || nrow(x) == 0) {
+      stop(sprintf("Sem a camada de %s no INPE, no cache e no geobr; sem ela o indicador sai errado.", tipo))
+    }
+    x <- recortar_amazonia_legal(padronizar(x, geobr$col_nome))
+    cat(sprintf("   AVISO: %s veio do geobr, base diferente da do INPE; o indicador pode mudar de patamar.\n", tipo))
+    list(dados = x, fonte = sprintf("geobr (%s)", geobr$fonte))
   }
 
-  ti <- baixar("prodes-legal-amz:indigenous_area_legal_amazon",  "TI", "terrai_nom")
-  uc <- baixar("prodes-legal-amz:conservation_units_legal_amazon", "UC", "nome")
+  ti <- baixar("prodes-legal-amz:indigenous_area_legal_amazon", "TI", "terrai_nom",
+               list(fonte    = sprintf("FUNAI %d", GEOBR_TI_ANO),
+                    col_nome = "name_indigenous_land",
+                    ler      = function() read_indigenous_land(year = GEOBR_TI_ANO, showProgress = FALSE)))
+  # Municipais e RPPN ficam de fora: sao a maior parte das UC que o geobr tem
+  # e o INPE nao, e tira-las aproxima as duas bases.
+  uc <- baixar("prodes-legal-amz:conservation_units_legal_amazon", "UC", "nome",
+               list(fonte    = sprintf("CNUC/MMA %d-%02d", GEOBR_UC_DATA %/% 100, GEOBR_UC_DATA %% 100),
+                    col_nome = "nome_uc",
+                    ler      = function() {
+                      x <- read_conservation_units(date = GEOBR_UC_DATA, showProgress = FALSE)
+                      x[x$esfera != "Municipal" & !grepl("Particular", x$categoria), ]
+                    }))
 
-  extrair_poligonos(validar_geometrias(rbind(ti, uc)))
+  resultado <- extrair_poligonos(validar_geometrias(rbind(ti$dados, uc$dados)))
+  attr(resultado, "fonte") <- list(TI = ti$fonte, UC = uc$fonte)
+  resultado
 }
 
 # st_make_valid em lote aborta com TopologyException por causa de um único
@@ -290,6 +368,7 @@ extrair_poligonos <- function(x) {
 # carregar_protegidas() aborta se qualquer camada faltar, entao aqui ja e certo
 # que ha dados: nao ha caso de "seguir sem as areas protegidas".
 protegidas <- carregar_protegidas()
+fonte_protegidas <- attr(protegidas, "fonte")
 
 cat(sprintf("   %d polígonos de áreas protegidas (%d TI, %d UC)\n",
     nrow(protegidas), sum(protegidas$tipo == "TI"), sum(protegidas$tipo == "UC")))
@@ -478,6 +557,7 @@ meta <- list(
   total_alertas  = nrow(tabela),
   area_total_km2 = round(sum(tabela$area_km2, na.rm = TRUE), 2),
   pct_area_protegida = pct_protegida,
+  fonte_protegidas = fonte_protegidas,
   fonte          = "DETER / INPE — TerraBrasilis"
 )
 write(toJSON(meta, auto_unbox = TRUE, digits = 2, na = "null", pretty = TRUE),

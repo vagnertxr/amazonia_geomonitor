@@ -16,6 +16,11 @@ const I18N = {
         'kpi.alerts':       'Alertas',
         'kpi.yoy':          'vs. ano anterior',
         'kpi.protected':    'Em áreas protegidas',
+        'kpi.src':          'Fonte: {fonte}',
+        'kpi.src.inpe':     'INPE',
+        'kpi.src.copy':     'INPE, cópia de {data}',
+        'kpi.src.geobr':    'geobr ({versao})',
+        'kpi.src.alt':      'O INPE não respondeu e parte das áreas protegidas veio de outra base (geobr). Compare com cautela: com essa base o indicador costuma ficar cerca de 1 ponto acima.',
         'kpi.topMuni':      'Município líder',
 
         'tabs.filters':     'Filtros',
@@ -126,6 +131,11 @@ const I18N = {
         'kpi.alerts':       'Alerts',
         'kpi.yoy':          'vs. previous year',
         'kpi.protected':    'In protected areas',
+        'kpi.src':          'Source: {fonte}',
+        'kpi.src.inpe':     'INPE',
+        'kpi.src.copy':     'INPE, copy of {data}',
+        'kpi.src.geobr':    'geobr ({versao})',
+        'kpi.src.alt':      'INPE was unavailable and part of the protected areas came from another source (geobr). Compare with care: with that source the figure tends to sit about 1 point higher.',
         'kpi.topMuni':      'Leading municipality',
 
         'tabs.filters':     'Filters',

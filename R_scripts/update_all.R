@@ -272,7 +272,7 @@ carregar_protegidas <- function() {
       x <- padronizar(x, col_nome)
       dir.create(DIR_CACHE_PROTEGIDAS, showWarnings = FALSE, recursive = TRUE)
       saveRDS(x, cache)
-      return(list(dados = x, fonte = "TerraBrasilis/INPE"))
+      return(list(dados = x, fonte = list(base = "inpe")))
     }
     if (!is.null(x)) cat(sprintf("   A camada de %s voltou vazia.\n", tipo))
 
@@ -282,8 +282,7 @@ carregar_protegidas <- function() {
       if (idade <= IDADE_MAX_PROTEGIDAS) {
         cat(sprintf("   Usando cache local de %s (%.0f dias): %s\n", tipo, idade, cache))
         return(list(dados = readRDS(cache),
-                    fonte = sprintf("TerraBrasilis/INPE (cache de %s)",
-                                    format(file.mtime(cache), "%Y-%m-%d"))))
+                    fonte = list(base = "inpe", copia = format(file.mtime(cache), "%Y-%m-%d"))))
       }
       cat(sprintf("   Cache de %s tem %.0f dias (limite %d); descartado.\n",
                   tipo, idade, IDADE_MAX_PROTEGIDAS))
@@ -300,7 +299,7 @@ carregar_protegidas <- function() {
     }
     x <- recortar_amazonia_legal(padronizar(x, geobr$col_nome))
     cat(sprintf("   AVISO: %s veio do geobr, base diferente da do INPE; o indicador pode mudar de patamar.\n", tipo))
-    list(dados = x, fonte = sprintf("geobr (%s)", geobr$fonte))
+    list(dados = x, fonte = list(base = "geobr", versao = geobr$fonte))
   }
 
   ti <- baixar("prodes-legal-amz:indigenous_area_legal_amazon", "TI", "terrai_nom",

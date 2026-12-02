@@ -653,6 +653,37 @@ function montarMeta() {
     } else {
         caixa.hidden = true;
     }
+    montarFonteProtegidas(m.fonte_protegidas);
+}
+
+// De onde vieram TI e UC. Quando o INPE falha o pipeline usa uma cópia local
+// da mesma base ou, por último, o geobr, que é outra base e desloca o
+// indicador em ~1 ponto; a nota existe para esse salto não ser lido como
+// mudança no desmatamento. meta.json antigo não tem o campo: nota oculta.
+function montarFonteProtegidas(f) {
+    const el = document.getElementById('kpi-protected-src');
+    if (!f || !f.TI || !f.UC) {
+        el.hidden = true; el.title = ''; el.classList.remove('alt');
+        return;
+    }
+
+    // A caixa do KPI é estreita: na linha vai a forma curta, a versão da base
+    // fica no title.
+    const curto = (x) =>
+        x.base === 'geobr' ? 'geobr' :
+        x.copia            ? t('kpi.src.copy', { data: dataCurta(x.copia) }) :
+                             t('kpi.src.inpe');
+    const longo = (x) => x.base === 'geobr' ? t('kpi.src.geobr', { versao: x.versao }) : curto(x);
+    const junta = (fn) => {
+        const ti = fn(f.TI), uc = fn(f.UC);
+        return ti === uc ? ti : `TI ${ti} · UC ${uc}`;
+    };
+    el.textContent = t('kpi.src', { fonte: junta(curto) });
+
+    const alt = f.TI.base === 'geobr' || f.UC.base === 'geobr';
+    el.classList.toggle('alt', alt);
+    el.title = t('kpi.src', { fonte: junta(longo) }) + (alt ? `. ${t('kpi.src.alt')}` : '');
+    el.hidden = false;
 }
 
 function montarAbas() {

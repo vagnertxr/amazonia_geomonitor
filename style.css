@@ -162,6 +162,10 @@ h1, h2 { font-weight: 600; letter-spacing: -0.01em; }
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .kpi-unit { font-size: var(--fs-2xs); color: var(--text-muted); }
+/* Fonte das areas protegidas. Base trocada nao e alta nem queda, entao nada
+   de cor de status: so sublinhado pontilhado, que convida a ler o title. */
+.kpi-src { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kpi-src.alt { text-decoration: underline dotted; text-underline-offset: 2px; cursor: help; }
 .kpi-value.up   { color: var(--status-bad); }
 .kpi-value.down { color: var(--status-good); }
 
